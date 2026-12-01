@@ -291,7 +291,7 @@
       </div>
       <details class="backup-details">
         <summary>バックアップ</summary>
-        <p class="help">保存したファイルからカードを追加できます。</p>
+        <p class="help">旧版・新版のバックアップ（JSON）からカードを追加できます。同じ内容のカードは追加せず、保存済みのカードは上書きしません。</p>
         <div class="button-row">
           <button id="exportButton" class="secondary" type="button">バックアップを書き出す</button>
           <input id="backupFile" type="file" accept="application/json,.json" aria-label="バックアップファイルを選ぶ">
@@ -336,13 +336,76 @@
       target.className = `status show ${type}`;
     }
 
+    const cardTextKeys = ['title', 'sentence', 'pronunciation', 'translation', 'tag', 'originalJapanese', 'source', 'note'];
+    const wordTextKeys = ['word', 'pronunciation', 'meaning', 'partOfSpeech', 'note'];
+    const grammarTextKeys = ['target', 'name', 'explanation'];
+    const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
     function parseBackup(text) {
-      const parsed = JSON.parse(text);
+      const parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
       const items = Array.isArray(parsed) ? parsed : [parsed];
-      if (!items.every(item => item && typeof item === 'object' && !Array.isArray(item))) {
+      const validFields = (item, keys) => keys.every(key => item[key] == null || typeof item[key] === 'string');
+      const validList = (items, keys) => items == null ||
+        (Array.isArray(items) && items.every(item => isRecord(item) && validFields(item, keys)));
+      if (!items.every(item => isRecord(item) && typeof item.sentence === 'string' && item.sentence.trim() &&
+        validFields(item, [...cardTextKeys, 'id', 'createdAt']) &&
+        validList(item.words, wordTextKeys) && validList(item.grammar, grammarTextKeys))) {
         throw new Error('Invalid backup');
       }
       return items.map(normalizeCard);
+    }
+
+    function backupContentKey(card) {
+      // IDs, timestamps and the personal star are not card content. Do not
+      // collapse different translations, notes, tags, vocabulary or grammar.
+      const normalized = value => String(value ?? '').replace(/\r\n?/g, '\n').normalize('NFC').trim();
+      const fields = (item, keys) => keys.map(key => normalized(item[key]));
+      return JSON.stringify([
+        ...fields(card, cardTextKeys),
+        card.words.map(word => fields(word, wordTextKeys)),
+        card.grammar.map(rule => fields(rule, grammarTextKeys))
+      ]);
+    }
+
+    function planBackup(items) {
+      let saved;
+      try {
+        saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        if (!Array.isArray(saved) || !saved.every(isRecord)) throw new Error('Invalid stored cards');
+      } catch {
+        throw new Error('現在の保存データを確認できませんでした。上書きせず、取り込みを中止しました。');
+      }
+      const existing = saved.map(normalizeCard);
+      const existingKeys = new Set(existing.map(backupContentKey));
+      const ids = new Set(existing.map(card => card.id));
+      const additions = new Map();
+      let skipped = 0;
+      for (const card of items) {
+        const key = backupContentKey(card);
+        if (existingKeys.has(key)) {
+          skipped += 1;
+          continue;
+        }
+        if (additions.has(key)) {
+          const first = additions.get(key);
+          if (card.favorite && !first.favorite) additions.set(key, { ...first, favorite: true });
+          skipped += 1;
+          continue;
+        }
+        let id = card.id;
+        while (ids.has(id)) id = normalizeCard({}).id;
+        ids.add(id);
+        additions.set(key, { ...card, id });
+      }
+      return { additions: [...additions.values()], skipped, saved, existing };
+    }
+
+    function showBackupPlan(plan) {
+      restoreBackupButton.hidden = !plan.additions.length;
+      const message = plan.additions.length || plan.skipped
+        ? `追加：${plan.additions.length}件 / 重複のためスキップ：${plan.skipped}件（保存済みのカードは変更しません。）`
+        : 'バックアップにカードが入っていません。';
+      showMessage(message, 'info', backupMessage);
     }
 
     function normalizeCard(item) {
@@ -368,7 +431,7 @@
           name: rule.name || '',
           explanation: rule.explanation || ''
         })) : [],
-        favorite: Boolean(item.favorite),
+        favorite: Boolean(item.favorite ?? item.isFavorite),
         createdAt: item.createdAt || new Date().toISOString()
       };
     }
@@ -502,7 +565,7 @@
       return line.trim()
         .replace(/^(?:>\s*)+/, '')
         .replace(/^#{1,6}\s+/, '')
-        .replace(/^(?:[-*•]\s+|\d+[.)、]\s*)/, '')
+        .replace(/^(?:[-*+]\s+|[•●▪◦‣・･]\s*|[0-9０-９]+[.)、．）]\s*)/, '')
         .replace(/\*\*([^*]+)\*\*|__([^_]+)__|\x60([^\x60]+)\x60/g, (_, bold, underline, code) => bold ?? underline ?? code)
         .trim();
     }
@@ -546,7 +609,10 @@
     }
 
     function parseText(raw) {
-      const lines = raw.split(/\r\n|[\r\n\u2028\u2029]/).map(cleanTextLine);
+      const lines = raw.split(/\r\n|[\r\n\u2028\u2029]/).map(line => {
+        const stripped = line.trim().replace(/^(?:>\s*)+/, '');
+        return /^(?:(?:[*_]\s+){2,}[*_]|(?:-\s+){2,}-|\*{3,})$/.test(stripped) ? '---' : cleanTextLine(line);
+      });
       const drafts = [];
       let draft = {};
       let activeField;
@@ -564,7 +630,8 @@
         }
         if (/^(?:\x60{3,}|~{3,})/.test(line)) continue;
         if (!line) {
-          if (activeField && draft[activeField.key]) activeField = undefined;
+          // Blank lines are common between pasted vocabulary and grammar rows.
+          if (activeField && !['words', 'grammar'].includes(activeField.key) && draft[activeField.key]) activeField = undefined;
           continue;
         }
         const pendingField = activeField && !draft[activeField.key] ? activeField : undefined;
@@ -796,35 +863,60 @@ ${sentenceBlocks}
       saveCards();
       render();
     });
+    let reviewedBackup = null;
     backupFile.addEventListener('change', async () => {
       const file = backupFile.files[0];
       pendingBackup = [];
+      reviewedBackup = null;
       restoreBackupButton.hidden = true;
       backupMessage.className = 'status';
       if (!file) return;
+      let items;
       try {
         const contents = await file.text();
         if (backupFile.files[0] !== file) return;
-        pendingBackup = parseBackup(contents);
-        restoreBackupButton.hidden = !pendingBackup.length;
-        const message = pendingBackup.length
-          ? pendingBackup.length + '件のカードを追加できます。'
-          : 'バックアップにカードが入っていません。';
-        showMessage(message, 'info', backupMessage);
+        items = parseBackup(contents);
       } catch {
         if (backupFile.files[0] !== file) return;
         backupFile.value = '';
-        showMessage('バックアップを読み込めませんでした。このアプリで書き出したファイルを選んでください。', 'error', backupMessage);
+        showMessage('バックアップを読み込めませんでした。旧版または新版で書き出したJSONファイルを選んでください。', 'error', backupMessage);
+        return;
+      }
+      try {
+        const plan = planBackup(items);
+        pendingBackup = items;
+        reviewedBackup = plan;
+        showBackupPlan(plan);
+      } catch (error) {
+        backupFile.value = '';
+        showMessage(error.message, 'error', backupMessage);
       }
     });
     restoreBackupButton.addEventListener('click', () => {
-      if (!pendingBackup.length) return;
+      if (!pendingBackup.length || !reviewedBackup?.additions.length) return;
       try {
-        registerCards(pendingBackup);
+        // Recheck stored cards: other tabs may have added cards after selection.
+        const plan = planBackup(pendingBackup);
+        const previewKeys = reviewedBackup.additions.map(backupContentKey);
+        if (plan.skipped !== reviewedBackup.skipped ||
+            JSON.stringify(plan.additions.map(backupContentKey)) !== JSON.stringify(previewKeys)) {
+          reviewedBackup = plan;
+          showBackupPlan(plan);
+          return;
+        }
+        try { saveCards([...plan.additions, ...plan.saved]); }
+        catch { throw new Error('端末に保存できませんでした。ブラウザの保存設定や空き容量を確認してください。'); }
+        cards = [...plan.additions, ...plan.existing];
+        searchInput.value = '';
+        tagFilter.value = '';
+        showFavoritesOnly = false;
+        openCard = null;
+        render();
         pendingBackup = [];
+        reviewedBackup = null;
         backupFile.value = '';
         restoreBackupButton.hidden = true;
-        backupMessage.className = 'status';
+        showMessage(`${plan.additions.length}件を追加しました。重複のためスキップ：${plan.skipped}件。`, 'success', backupMessage);
       } catch (error) {
         showMessage(error.message, 'error', backupMessage);
       }
@@ -840,7 +932,7 @@ ${sentenceBlocks}
       hideTranslationsButton.setAttribute('aria-pressed', String(hidden));
     });
     render();
-    if ('serviceWorker' in navigator) {
+    if (location.protocol !== 'file:' && 'serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./service-worker.js', { scope: './' }).catch(error => {
           console.warn('オフライン用ファイルを準備できませんでした。', error);
