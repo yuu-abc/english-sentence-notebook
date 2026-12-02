@@ -998,8 +998,8 @@
 
         <div class="callout">
           <strong>おすすめの使い方：</strong>
-          英文を1行に1つずつ貼り付け、解析依頼をChatGPTへ送ります。
-          返ってきたJSONを一度貼るだけで、複数の文章をまとめて保存できます。
+          ChatGPTの返答がすでにある場合は、下の貼り付け欄から始められます。
+          カードはこのブラウザに保存され、GitHubには送信されません。
         </div>
 
         <div class="grid-2">
@@ -1035,16 +1035,16 @@
         </div>
 
         <details class="import-box" open>
-          <summary>ChatGPTで単語・文法をまとめて作る</summary>
+          <summary>ChatGPTの返答からカードを追加</summary>
           <p class="helper">
-            5〜10文章ずつ処理すると、返答が長くなりすぎず安定しやすいです。
+            まだ返答がない場合は、上に英文を入力して依頼文をコピーしてください。まずは5文ずつがおすすめです。
           </p>
           <div class="import-actions">
             <button class="btn soft" id="copyBulkPromptBtn">一括解析依頼をコピー</button>
           </div>
 
           <div class="field" style="margin-top:14px;">
-            <label for="bulkJsonInput">ChatGPTから返ってきたJSON配列</label>
+            <label for="bulkJsonInput">ChatGPTの返答をここに貼り付け</label>
             <textarea id="bulkJsonInput" style="min-height:220px;"
               placeholder='[{"title":"希望について","sentence":"Hope does not end with clarity.","translation":"...","words":[],"grammar":[]}]'></textarea>
           </div>
@@ -1052,7 +1052,7 @@
           <div class="import-actions">
             <button class="btn primary" id="importBulkJsonBtn">まとめて取り込む</button>
           </div>
-          <div id="bulkStatus" class="status-message hidden"></div>
+          <div id="bulkStatus" role="status" aria-live="polite" class="status-message hidden"></div>
         </details>
 
         <div class="import-actions" style="margin-top:22px;">
@@ -1142,7 +1142,7 @@ Learning a language takes time and patience.</span>
           <h3>JSONを読み込めないとき</h3>
           <p>
             ChatGPTの返答の前後に説明が付いている場合でも、多くは自動で読み取ります。
-            貼り付け欄では <b>```json</b> や前後の説明文、全角の引用符を自動で整えます。うまくいかない場合も、何件目で失敗したかを日本語で表示します。
+            コード枠ごと貼り付けても構いません。返答が途中で切れている場合は保存されないので、返答全体をコピーし直すか、英文を分けて依頼してください。
           </p>
         </section>
 
@@ -1984,54 +1984,19 @@ ${sentence}
       return entries.filter(entry => selectedIds.has(entry.id));
     }
 
+    function buildCompactAnalysisPrompt(sentences) {
+      const schema = {sentence:"元の英文", translation:"自然な日本語訳", tag:"短いタグ",
+        words:[{word:"単語・熟語", meaning:"意味"}],
+        grammar:[{target:"英文中の箇所", name:"文法名", explanation:"短い説明"}]};
+      return "次の英文を中学生向けに解説し、1文につき1件、入力順にJSON配列で返してください。"
+        + "英文は変えず、単語・熟語は最大2個、文法は最大2個。最後の ] まで出力してください。"
+        + "\n形式：" + JSON.stringify([schema])
+        + "\n英文：" + JSON.stringify(sentences);
+    }
+
     function buildPromptForEntries(targetEntries) {
-      if (!targetEntries.length) {
-        throw new Error("解析する英文を選択してください。");
-      }
-
-      const numberedSentences = targetEntries
-        .map((entry, index) => `【英文${index + 1}】\n${entry.sentence}`)
-        .join("\n\n");
-
-      return `次の複数の英文を、日本の中学生にも分かるように分析してください。
-
-${numberedSentences}
-
-結果は、次の形式のJSON配列だけで出力してください。
-説明文やコードブロック記号は付けないでください。
-入力された英文の順番を変えないでください。
-
-[
-  {
-    "title": "内容が分かる短い日本語タイトル",
-    "sentence": "元の英文をそのまま記載",
-    "translation": "自然な日本語訳",
-    "tag": "内容を表す短いタグ",
-    "source": "",
-    "note": "文章全体を理解するための短い学習ポイント",
-    "words": [
-      {
-        "word": "重要な英単語または熟語",
-        "meaning": "日本語の意味",
-        "partOfSpeech": "品詞",
-        "note": "中学生向けのやさしい補足"
-      }
-    ],
-    "grammar": [
-      {
-        "target": "英文の該当部分",
-        "name": "文法名",
-        "explanation": "中学生にも分かるやさしい説明"
-      }
-    ]
-  }
-]
-
-条件：
-・各英文について重要な単語や熟語を3〜7個程度選ぶ
-・各英文について重要な文法を1〜4個選ぶ
-・難しい専門用語は必ずかみ砕いて説明する
-・sentenceには元の英文を一字も省略せず入れる`;
+      if (!targetEntries.length) throw new Error("解析する英文を選択してください。");
+      return buildCompactAnalysisPrompt(targetEntries.map(entry => entry.sentence));
     }
 
     async function copySelectedPendingPrompt() {
@@ -2199,55 +2164,8 @@ ${numberedSentences}
 
     function buildBulkPrompt() {
       const items = getBulkItems();
-
-      if (!items.length) {
-        throw new Error("英文が入力されていません。");
-      }
-
-      const numberedSentences = items
-        .map((item, index) => `【英文${index + 1}】\n${item.sentence}`)
-        .join("\n\n");
-
-      return `次の複数の英文を、日本の中学生にも分かるように分析してください。
-
-${numberedSentences}
-
-結果は、次の形式のJSON配列だけで出力してください。
-説明文やコードブロック記号は付けないでください。
-入力された英文の順番を変えないでください。
-
-[
-  {
-    "title": "内容が分かる短い日本語タイトル",
-    "sentence": "元の英文をそのまま記載",
-    "translation": "自然な日本語訳",
-    "tag": "内容を表す短いタグ",
-    "source": "",
-    "note": "文章全体を理解するための短い学習ポイント",
-    "words": [
-      {
-        "word": "重要な英単語または熟語",
-        "meaning": "日本語の意味",
-        "partOfSpeech": "品詞",
-        "note": "中学生向けのやさしい補足"
-      }
-    ],
-    "grammar": [
-      {
-        "target": "英文の該当部分",
-        "name": "文法名",
-        "explanation": "中学生にも分かるやさしい説明"
-      }
-    ]
-  }
-]
-
-条件：
-・各英文について重要な単語や熟語を3〜7個程度選ぶ
-・各英文について重要な文法を1〜4個選ぶ
-・難しい専門用語は必ずかみ砕いて説明する
-・日本語訳は直訳だけでなく、自然な意味も伝わるようにする
-・sentenceには元の英文を一字も省略せず入れる`;
+      if (!items.length) throw new Error("英文が入力されていません。");
+      return buildCompactAnalysisPrompt(items.map(item => item.sentence));
     }
 
     async function copyBulkPrompt() {
@@ -2259,55 +2177,50 @@ ${numberedSentences}
       }
     }
 
-    function cleanJsonText(raw) {
-      const text = String(raw || "")
-        .replace(/[“”]/g, '"')
-        .replace(/[＂]/g, '"')
-        .trim()
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/\s*```$/i, "")
-        .replace(/```json/gi, "")
-        .replace(/```/g, "")
-        .trim();
-
-      const arrayStart = text.indexOf("[");
-      const arrayEnd = text.lastIndexOf("]");
-      if (arrayStart !== -1 && arrayEnd > arrayStart) {
-        return text.slice(arrayStart, arrayEnd + 1);
-      }
-
-      const objectStart = text.indexOf("{");
-      const objectEnd = text.lastIndexOf("}");
-      if (objectStart !== -1 && objectEnd > objectStart) {
-        return text.slice(objectStart, objectEnd + 1);
-      }
-
-      return text;
-    }
-
     function getFriendlyJsonError(error) {
-      if (error instanceof SyntaxError) {
-        return `JSONの構文エラーです。カンマ、引用符、かっこの閉じ忘れを確認してください。詳細：${error.message}`;
-      }
-      return error.message || "JSONを読み取れませんでした。";
+      return error.message || "ChatGPTの返答を読み取れませんでした。";
     }
 
     function parseAnalysisJson(raw) {
-      const cleaned = cleanJsonText(raw);
-      if (!cleaned) {
-        throw new Error("JSONが空です。");
+      const text = String(raw ?? "").replace(/^\uFEFF/, "").trim();
+      if (!text) throw new Error("ChatGPTの返答を貼り付けてください。");
+
+      function readPayload(candidate) {
+        let json = candidate.trim();
+        // Remove only trailing commas outside strings; do not repair incomplete cards.
+        json = json.replace(/"(?:[^"\\]|\\[\s\S])*"|,(?=[\x20\t\r\n]*[}\]])/g,
+          token => token === "," ? "" : token);
+        const parsed = JSON.parse(json);
+        const list = Array.isArray(parsed) ? parsed :
+          parsed && Array.isArray(parsed.entries) ? parsed.entries :
+          parsed && typeof parsed === "object" ? [parsed] : null;
+        if (!list?.length) throw new Error("英文カードが見つかりませんでした。");
+        const invalid = list.findIndex(row => !row || typeof row !== "object" || Array.isArray(row) ||
+          typeof (row.sentence || row.english) !== "string" || !(row.sentence || row.english).trim());
+        if (invalid >= 0) throw new Error((invalid + 1) + "件目に英文がありません。まだ保存していません。");
+        return list;
       }
 
-      try {
-        const parsed = JSON.parse(cleaned);
-        if (Array.isArray(parsed)) return parsed;
-        if (Array.isArray(parsed.entries)) return parsed.entries;
-        if (parsed && typeof parsed === "object") return [parsed];
-        throw new Error("JSON配列または単一のJSONオブジェクトを指定してください。");
-      } catch (error) {
-        throw new Error(getFriendlyJsonError(error));
+      try { return readPayload(text); } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
       }
+      const fences = [...text.matchAll(/^[ \t]*```(?:json)?[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*$/gim)];
+      const candidates = fences.length === 1 ? [fences[0][1]] : [];
+      if (!fences.length && !/```/.test(text)) {
+        // Accept a single complete array or object surrounded by explanatory text.
+        // Do not fall back to inner objects when the outer array is malformed.
+        const start = text.search(/[\[{]/);
+        if (start >= 0) {
+          const end = text.lastIndexOf(text[start] === "[" ? "]" : "}");
+          if (end > start) candidates.push(text.slice(start, end + 1));
+        }
+      }
+      for (const candidate of candidates) {
+        try { return readPayload(candidate); } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+        }
+      }
+      throw new Error("まだ保存していません。ChatGPTの返答を最初の [ から最後の ] までコピーして、貼り直してください。途中で切れていたら、文を分けて頼むと取り込みやすくなります。");
     }
 
     function applyAnalysisDataList(list) {
@@ -2481,11 +2394,17 @@ ${numberedSentences}
       showToast(`${result.added}件を保存しました`);
     }
 
+    function showBulkImportError(message) {
+      const status = $("#bulkStatus");
+      status.textContent = message;
+      status.classList.remove("hidden");
+    }
+
     function importBulkJson() {
       const raw = $("#bulkJsonInput").value.trim();
 
       if (!raw) {
-        alert("ChatGPTから返ってきたJSONを貼り付けてください。");
+        showBulkImportError("ChatGPTの返答を貼り付けてください。");
         return;
       }
 
@@ -2503,8 +2422,7 @@ ${numberedSentences}
           showToast("新しく追加できる英文はありませんでした");
         }
       } catch (error) {
-        console.error(error);
-        alert(getFriendlyJsonError(error));
+        showBulkImportError(getFriendlyJsonError(error));
       }
     }
 
