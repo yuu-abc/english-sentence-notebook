@@ -171,7 +171,7 @@ function renderSettings() {
   $('settings').innerHTML=head('PREFERENCES','設定')+
     '<div class="stack"><div class="panel stack"><h2>表示と音声</h2><div class="form-grid">'+
     '<label>画面の配色<select id="themeColor" data-pref="theme">'+[['system','端末に合わせる'],['light','ライト'],['dark','ダーク']].map(x=>opt(...x,prefs.theme)).join('')+'</select></label>'+
-    '<label>読み上げ方式<select id="audioEngine" data-pref="audioEngine">'+opt('auto','自動'+(audio.android?'（Androidはブラウザ内音声）':''),prefs.audioEngine)+
+    '<label>読み上げ方式<select id="audioEngine" data-pref="audioEngine">'+opt('auto','自動（端末音声を優先）',prefs.audioEngine)+
     opt('browser','ブラウザ内の英語音声',prefs.audioEngine)+opt('device','端末の英語音声',prefs.audioEngine)+'</select></label>'+
     '<label>端末の英語音声<select id="voices" data-pref="voice"></select></label>'+
     '<label>再生速度<select data-pref="rate">'+[.6,.75,.9,1,1.15,1.3,1.5].map(v=>opt(v,v+'倍',prefs.rate)).join('')+'</select></label>'+
@@ -197,10 +197,10 @@ function updateVoices() {
   select.innerHTML=opt('','端末の既定音声',prefs.voice)+voices.map(v=>opt(v.voiceURI,v.name+' ('+v.lang+')',prefs.voice)).join('');
   $('voiceNote').textContent=!audio.available?'このブラウザは音声読み上げに対応していません。':
     prefs.audioEngine==='device'?'端末の音声を使います。再生されない場合は「ブラウザ内の英語音声」に切り替えてください。':
-    prefs.audioEngine==='browser'||audio.android&&audio.browserAvailable?
+    prefs.audioEngine==='browser'?
       'アプリ内の英語音声を使います。英文は外部に送信しません。音声の準備後はオフラインでも再生できます。':
       '自動では、端末の音声が使えないときに、利用可能ならブラウザ内の英語音声を使います。';
-  select.disabled=!audio.deviceAvailable||prefs.audioEngine==='browser'||prefs.audioEngine==='auto'&&audio.android&&audio.browserAvailable;
+  select.disabled=!audio.deviceAvailable||prefs.audioEngine==='browser';
   for (const option of $('audioEngine').options){
     if(option.value==='browser')option.disabled=!audio.browserAvailable;
     if(option.value==='device')option.disabled=!audio.deviceAvailable;
