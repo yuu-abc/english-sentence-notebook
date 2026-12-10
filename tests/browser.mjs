@@ -13,12 +13,12 @@ const key='english-sentence-notebook.cards.v1';
 const legacy=[{id:'old-card',sentence:'I care about the time I save.',translation:'節約した時間を大事にする。',pronunciation:'/aɪ/',tag:'人生・価値観',isFavorite:true,words:[{word:'care',partOfSpeech:'動詞'}],grammar:[{name:'関係節',explanation:'timeを説明'}]}];
 const pastBackup={sentence:'A walk clears my head.',translation:'散歩をすると頭がすっきりする。',tag:'日常会話',isFavorite:true};
 let old=true, assetRoot=new URL('../sentence-notebook/',import.meta.url);
-const types={'.mjs':'text/javascript','.js':'text/javascript','.html':'text/html; charset=utf-8','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.css':'text/css'};
+const types={'.mjs':'text/javascript','.js':'text/javascript','.html':'text/html; charset=utf-8','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.css':'text/css','.data':'application/octet-stream'};
 const server=createServer(async(req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname;
   if(!route.startsWith(base)){res.writeHead(404).end();return;}
   const file=route.slice(base.length)||'index.html';
-  if(!/^[a-z0-9.-]+$/i.test(file)){res.writeHead(404).end();return;}
+  if(!/^(?:vendor\/espeak\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)*$/i.test(file)){res.writeHead(404).end();return;}
   try{
     const source=old&&file==='index.html'?"<!doctype html><title>v1 fixture</title><script>navigator.serviceWorker.register('./service-worker.js')</script>":
       await readFile(old&&file==='service-worker.js'?new URL('./original-worker.js',import.meta.url):new URL(file,assetRoot));
@@ -52,7 +52,7 @@ try{
   });
   const call=(method,params={})=>timeout(new Promise((ok,no)=>{pending.set(++id,[ok,no]);ws.send(JSON.stringify({id,method,params}));}),12000,method+' timed out');
   const ev=async expr=>{
-    const r=await call('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true});
+    const r=await call('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true,userGesture:true});
     if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);
     return r.result.value;
   };
@@ -75,7 +75,7 @@ try{
   await ev('localStorage.setItem('+JSON.stringify(key)+','+JSON.stringify(raw)+')');
   assert.equal(await ev('caches.keys().then(k=>k.some(x=>x.endsWith("/v1")))'),true);
   old=false;await call('Page.reload');await wait('!!document.querySelector("#nav button")');
-  await wait('caches.keys().then(k=>k.some(x=>x.endsWith("/v2"))&&!k.some(x=>x.endsWith("/v1")))');
+  await wait('caches.keys().then(k=>k.some(x=>x.endsWith("/v3"))&&!k.some(x=>x.endsWith("/v1")))');
   assert.equal(await ev('localStorage.getItem('+JSON.stringify(key)+')'),raw);
   await nav('cards');assert.match(await contents('#cardResults'),/time I save/);
   assert.equal(await ev('document.querySelector(".star").getAttribute("aria-pressed")'),'true');
@@ -85,7 +85,7 @@ try{
   await click('input[data-pref="ja"]');
   await action('star','#cards ');assert.equal((await stored())[0].favorite,false);
   await action('star','#cards ');assert.equal((await stored())[0].favorite,true);
-  console.log('PASS desktop, v1→v2 worker update, legacy data migration and favorite');
+  console.log('PASS desktop, v1→v3 worker update, legacy data migration and favorite');
   await nav('register');
   await val('#importInput','英語： A quiet room helps me think.\n日本語訳： 静かな部屋だと考えやすい。\n単語・表現：\nthink｜/θɪŋk/｜考える｜動詞｜\n\nquiet｜/ˈkwaɪət/｜静かな｜形容詞｜\n文法：\nhelps me think｜help構文｜原形不定詞\n\nquiet room｜形容詞｜roomを修飾\n---\n英語： Good food takes time.\n日本語訳： おいしいものには時間がかかる。\nタグ： 日常会話','input');
   await action('preview');assert.match(await contents('#importMessage'),/2 件/);await action('commit-import');
@@ -145,8 +145,33 @@ try{
   assert.equal((await stored()).some(c=>c.tags.includes('考え方')),true);
   await val('#themeColor','dark');assert.equal(await ev('document.documentElement.dataset.theme'),'dark');
   console.log('PASS old/new restore, duplicate protection, export, theme management and settings');
-  const synthesis = await ev('typeof speechSynthesis==="object" && speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang)).length');
-  console.log('TTS diagnostic: '+synthesis+' English voices visible in headless Chromium; audible playback is not assessed');
+  const instrument=`window.soundCheck={started:0,native:0,peak:0,samples:0};
+    const originalStart=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      const signal=this.buffer.getChannelData(0);
+      soundCheck.samples=signal.length;
+      for(let i=0;i<signal.length;i+=7)soundCheck.peak=Math.max(soundCheck.peak,Math.abs(signal[i]));
+      soundCheck.started++;return originalStart.apply(this,args);
+    };`;
+  await ev(instrument);
+  await val('#audioEngine','browser');await action('test-audio');
+  await wait('soundCheck.started>0');
+  const wave=await ev('soundCheck');
+  assert.ok(wave.peak>.05&&wave.samples>22050,JSON.stringify(wave));
+  await action('pause');await wait('document.querySelector("#pauseAudio").textContent==="再開"');
+  await action('pause');await wait('document.querySelector("#pauseAudio").textContent==="一時停止"');
+  await action('stop');
+  await val('#audioEngine','auto');
+  const nativeEnglish=await ev('speechSynthesis.getVoices().some(v=>/^en/i.test(v.lang))');
+  if(nativeEnglish){
+    await ev('speechSynthesis.speak=u=>{soundCheck.native++;setTimeout(()=>u.onend({elapsedTime:0}),20)};');
+    await action('test-audio');await wait('soundCheck.native===1&&soundCheck.started>1');
+    await action('stop');
+    console.log('PASS silent native speech switches automatically to local non-silent PCM');
+  }
+  console.log('PASS browser voice generates non-silent PCM, starts Web Audio and can pause/resume');
+  await call('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 15; Pixel 10 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'});
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:instrument+'speechSynthesis.speak=()=>{soundCheck.native++;};'});
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
   await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
   await nav('cards');
@@ -155,11 +180,15 @@ try{
   await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await call('Page.reload');await wait('!!document.querySelector("#home h1")');
   assert.equal((await stored()).length,5);
+  await nav('settings');assert.match(await contents('#audioEngine'),/Androidはブラウザ内音声/);
+  await action('test-audio');await wait('soundCheck.started>0');
+  assert.equal(await ev('soundCheck.native'),0);assert.ok(await ev('soundCheck.peak>.05'));
+  await action('stop');
   await nav('cards');assert.equal(await visible('#cardResults article'),true);
   await nav('study');await click('#study [data-id=shadow]');await action('reveal','#study ');await click('#study [data-do=rate][data-id=some]');
   assert.equal((await stored()).flatMap(c=>c.history).length,7);
   assert.deepEqual(errors,[]);
-  console.log('PASS mobile Chromium viewport, offline reload and learning, no JavaScript runtime errors');
+  console.log('PASS emulated Android chooses offline browser audio, mobile viewport, offline learning and no JavaScript runtime errors');
 }finally{
   ws?.close();browser.kill();server.close();
   await sleep(300);await rm(profile,{recursive:true,force:true,maxRetries:4}).catch(()=>{});

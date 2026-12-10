@@ -171,12 +171,14 @@ function renderSettings() {
   $('settings').innerHTML=head('PREFERENCES','設定')+
     '<div class="stack"><div class="panel stack"><h2>表示と音声</h2><div class="form-grid">'+
     '<label>画面の配色<select id="themeColor" data-pref="theme">'+[['system','端末に合わせる'],['light','ライト'],['dark','ダーク']].map(x=>opt(...x,prefs.theme)).join('')+'</select></label>'+
-    '<label>英語音声<select id="voices" data-pref="voice"></select></label>'+
+    '<label>読み上げ方式<select id="audioEngine" data-pref="audioEngine">'+opt('auto','自動'+(audio.android?'（Androidはブラウザ内音声）':''),prefs.audioEngine)+
+    opt('browser','ブラウザ内の英語音声',prefs.audioEngine)+opt('device','端末の英語音声',prefs.audioEngine)+'</select></label>'+
+    '<label>端末の英語音声<select id="voices" data-pref="voice"></select></label>'+
     '<label>再生速度<select data-pref="rate">'+[.6,.75,.9,1,1.15,1.3,1.5].map(v=>opt(v,v+'倍',prefs.rate)).join('')+'</select></label>'+
     '<label>繰り返し回数<select data-pref="repeat">'+[1,2,3,4,5].map(v=>opt(v,v+'回',prefs.repeat)).join('')+'</select></label>'+
     '<label>英文間・繰り返しの間隔<select data-pref="gap">'+[0,1,2,3,5,10].map(v=>opt(v,v+'秒',prefs.gap)).join('')+'</select></label>'+
     '<label class="row"><input type="checkbox" data-pref="shuffle"'+checked(prefs.shuffle)+'>連続再生の順番をランダムにする</label></div>'+
-    '<p id="voiceNote" class="muted"></p></div>'+
+    '<div class="row">'+act('音声を試す','test-audio','','class="primary" '+(audio.available?'':'disabled'))+'</div><p id="voiceNote" class="muted"></p></div>'+
     '<div class="panel stack"><h2>テーマを管理</h2><label>新しいテーマ名<input id="newTheme" placeholder="例  建築" maxlength="60"></label>'+
     '<div>'+act('テーマを追加','add-theme')+'</div><details><summary>テーマ名を変更</summary><div class="form-grid"><label>変更するテーマ<select id="renameFrom">'+topicOptions('','選択してください')+'</select></label>'+
     '<label>新しい名前<input id="renameTo" maxlength="60"></label></div><div class="block">'+act('名前を変更','rename-theme')+'</div></details></div>'+
@@ -194,9 +196,15 @@ function updateVoices() {
   const voices=audio.voices();
   select.innerHTML=opt('','端末の既定音声',prefs.voice)+voices.map(v=>opt(v.voiceURI,v.name+' ('+v.lang+')',prefs.voice)).join('');
   $('voiceNote').textContent=!audio.available?'このブラウザは音声読み上げに対応していません。':
-    voices.length?'オフライン再生と一時停止の可否は端末の音声に依存します。Androidでは再生中に停止を使えます。':
-    '英語音声が見つからない場合は既定音声を試します。聞こえないときは端末で英語音声を有効にしてください。';
-  select.disabled=!audio.available;
+    prefs.audioEngine==='device'?'端末の音声を使います。再生されない場合は「ブラウザ内の英語音声」に切り替えてください。':
+    prefs.audioEngine==='browser'||audio.android&&audio.browserAvailable?
+      'アプリ内の英語音声を使います。英文は外部に送信しません。音声の準備後はオフラインでも再生できます。':
+      '自動では、端末の音声が使えないときに、利用可能ならブラウザ内の英語音声を使います。';
+  select.disabled=!audio.deviceAvailable||prefs.audioEngine==='browser'||prefs.audioEngine==='auto'&&audio.android&&audio.browserAvailable;
+  for (const option of $('audioEngine').options){
+    if(option.value==='browser')option.disabled=!audio.browserAvailable;
+    if(option.value==='device')option.disabled=!audio.deviceAvailable;
+  }
 }
 
 const wordText = c=>c.words.map(w=>[w.word,w.pronunciation,w.meaning,w.partOfSpeech,w.note].join('｜')).join('\n');
@@ -341,6 +349,7 @@ const actions={
   sequence:()=>{const values=matches().map(c=>c.sentence);audio.play(prefs.shuffle?shuffle(values):values,prefs);},
   'shuffle-sequence':()=>audio.play(shuffle(matches().map(c=>c.sentence)),prefs),
   pause:()=>audio.pause(),stop:()=>audio.stop(),
+  'test-audio':()=>audio.play(['Hello. This is a sound test for your English Sentence Notebook.'],prefs,1),
   mode:id=>start(id,studyTag),
   'study-menu':()=>{audio.stop();session=null;navigate('study');},
   reveal:()=>{if(session){session.revealed=true;renderStudy('rateHard');}},
@@ -413,7 +422,7 @@ document.addEventListener('change',async e=>{
   const t=e.target, key=t.dataset.pref;
   if(key){
     const value=t.type==='checkbox'?t.checked:['rate','repeat','gap'].includes(key)?Number(t.value):t.value;
-    try{savePrefs({[key]:value});if(screen==='cards')fillCards();}
+    try{savePrefs({[key]:value});if(screen==='cards')fillCards();if(key==='audioEngine'){audio.stop();updateVoices();}}
     catch(e){if(t.type==='checkbox')t.checked=prefs[key];else t.value=prefs[key];fail(e);}
   }else if(t.id==='listTag')changeFilter('tag',t.value);
   else if(t.id==='sort')changeFilter('sort',t.value);

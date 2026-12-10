@@ -81,10 +81,12 @@ test('speech selection, speed, repeat, next, pause and unavailable fallback',()=
   const a=createAudio(()=>{},e=>problem=e,env);
   a.play(['First','Second'],{voice:'gb',rate:.75,repeat:2,gap:2});
   assert.equal(last.voice,voice);assert.equal(last.rate,.75);assert.equal(last.text,'First');
+  assert.equal(called,undefined);
+  last.onstart();
   a.pause();assert.equal(called,'pause');a.pause();assert.equal(called,'resume');
   const runGap=()=>{const [key,task]=[...jobs].find(([,v])=>v.d===2000);jobs.delete(key);task.f();};
   last.onend();runGap();assert.equal(last.text,'First');assert.equal(count,2);
-  last.onend();runGap();assert.equal(last.text,'Second');
+  last.onstart();last.onend();runGap();assert.equal(last.text,'Second');
   a.stop();assert.equal(called,'cancel');assert.equal(jobs.size,0);
   createAudio(()=>{},e=>problem=e,{}).play(['a'],{});assert.match(problem,/使えません/);
 });

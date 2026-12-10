@@ -7,7 +7,7 @@ export const THEMES = ['日常会話','仕事','旅行','投資・経済','AI・
 export const VARIANTS = ['自然な日常英会話','簡単な英語表現','丁寧な英語表現','ビジネス英語','知的・洗練された英語表現'];
 export const LEVELS = ['まだ覚えていない','少し覚えた','ほぼ覚えた','覚えた'];
 export const MODES = {auto:'おまかせ',compose:'英作文',understand:'英文理解',listen:'リスニング',shadow:'シャドーイング'};
-export const DEFAULTS = {theme:'system',en:true,ja:true,ipa:true,voice:'',rate:1,repeat:1,gap:1,shuffle:false,themes:THEMES};
+export const DEFAULTS = {theme:'system',en:true,ja:true,ipa:true,audioEngine:'auto',voice:'',rate:1,repeat:1,gap:1,shuffle:false,themes:THEMES};
 const cardKeys = ['title','sentence','pronunciation','translation','tag','originalJapanese','source','note'];
 const wordKeys = ['word','pronunciation','meaning','partOfSpeech','note'];
 const ruleKeys = ['target','name','explanation'];
@@ -173,6 +173,7 @@ export function preferences(storage) {
     const o=JSON.parse(storage.getItem(PREFS)||'{}');
     if(!plain(o)) return {...DEFAULTS};
     return {...DEFAULTS,...o,theme:['light','dark','system'].includes(o.theme)?o.theme:'system',
+      audioEngine:['auto','browser','device'].includes(o.audioEngine)?o.audioEngine:'auto',
       themes:Array.isArray(o.themes)?unique(o.themes.filter(x=>typeof x==='string'&&x.trim())):THEMES,
       rate:Math.min(1.5,Math.max(.6,Number(o.rate)||1)),repeat:[1,2,3,4,5].includes(o.repeat)?o.repeat:1,
       gap:[0,1,2,3,5,10].includes(o.gap)?o.gap:1};
