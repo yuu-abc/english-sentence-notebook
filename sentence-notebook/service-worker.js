@@ -4,7 +4,7 @@
 // so an offline launch cannot mix HTML, CSS and modules from different releases.
 const scope = self.registration.scope;
 const prefix = 'sentence-notebook-english:' + scope;
-const cacheName = prefix + 'v3';
+const cacheName = prefix + 'v4';
 const home = new URL('./',scope).href;
 const index = new URL('index.html',scope).href;
 const assets = new Set(['index.html','style.css','app.mjs','model.mjs','audio.mjs','offline-voice.mjs','legacy-parser.mjs',
