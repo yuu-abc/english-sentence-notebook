@@ -95,7 +95,7 @@ export function createAudio(onState, onProblem, env = window) {
         if(synth.paused && options.nativePause)synth.resume();
         // Do not cancel an empty native queue. The first speak stays in the
         // original button tap, and onstart is checked separately from onend.
-        guard(id,failure,3000);synth.speak(utterance);
+        guard(id,failure,8000);synth.speak(utterance);
       }catch{failure();}
     };
     startEngine(options.selected);
@@ -110,7 +110,7 @@ export function createAudio(onState, onProblem, env = window) {
       const pref=engineOverride || prefs.audioEngine || 'auto';
       // Unlock Web Audio inside the tap, before loading any worker or data.
       if(local.available&&pref!=='device')local.unlock().catch(()=>{});
-      const selected=pref==='auto'?(local.available&&(android||!native||!voices().length)?'browser':'device'):pref;
+      const selected=pref==='auto'?(native?'device':'browser'):pref;
       lines=list;line=0;repetition=0;options={...prefs,repeat,engine:pref,selected,
         nativePause:!!synth?.pause&&!!synth?.resume&&!android};
       playLine(token);
