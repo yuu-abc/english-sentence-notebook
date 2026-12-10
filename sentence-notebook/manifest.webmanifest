@@ -6,8 +6,8 @@
   "id": "/english-sentence-notebook/sentence-notebook/",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f3f5ff",
-  "theme_color": "#4355c7",
+  "background_color": "#f6f5f1",
+  "theme_color": "#253d55",
   "lang": "ja",
   "icons": [
     { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
